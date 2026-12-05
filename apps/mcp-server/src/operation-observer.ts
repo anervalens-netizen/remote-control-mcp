@@ -111,9 +111,18 @@ export class OperationObserver {
     if (this.directory) await fs.unlink(path.join(this.directory, `${id}.json`)).catch(error => { if (error.code !== "ENOENT") throw error; });
     this.entries.delete(id); this.effects.delete(id); this.totalBytes -= this.sizes.get(id) ?? 0; this.sizes.delete(id);
   }
+  // Routine successful unscoped inventory probes are reconstructible reads.
+  // Prefer evicting their detail under pressure, not failures, scoped evidence,
+  // job locators, or effectful operations. Keep normal time-based retention.
+  private routineProbe(record: ObservedOperation) {
+    return (record.tool === "devices_list" || record.tool === "capability_report") &&
+      record.state === "returned" && record.requestSucceeded === true && !record.callerDisconnected &&
+      !record.failure && !record.diagnosticScopeId && !record.contextKeep &&
+      record.jobs.length === 0 && !record.jobsPartial && !record.eventsPartial;
+  }
   private async capacity(bytes: number, exclude?: string) {
     if (this.entries.size < this.maxEntries && this.totalBytes + bytes <= this.maxBytes) return;
-    for (const [id, record] of [...this.entries].sort((a,b) => a[1].updatedAt.localeCompare(b[1].updatedAt))) {
+    for (const [id, record] of [...this.entries].sort((a,b) => Number(this.routineProbe(b[1])) - Number(this.routineProbe(a[1])) || a[1].updatedAt.localeCompare(b[1].updatedAt))) {
       if (this.entries.size < this.maxEntries && this.totalBytes + bytes <= this.maxBytes) break;
       if (id === exclude || !this.canRetire(record)) continue;
       await this.remove(id); this.counters.evicted++; this.history.lastCapacityEvictionAt = new Date().toISOString();
