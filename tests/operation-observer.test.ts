@@ -271,6 +271,25 @@ it("recycles safe entries under pressure without waiting for retention", async (
   expect(observer.coverage().counters.evicted).toBe(1);
 });
 
+it("prefers routine probe eviction over older useful, scoped, failed and uncertain evidence", async () => {
+  const observer = new OperationObserver(await directory(), 5);
+  const useful = (await observer.begin("exec", undefined))!;
+  await observer.finish(useful, { code: 0, timedOut: false }, true, false);
+  const scoped = (await observer.begin("devices_list", randomUUID()))!;
+  await observer.finish(scoped, {}, true, false);
+  const failed = (await observer.begin("capability_report", undefined))!;
+  await observer.finish(failed, { kind: "network" }, false, false);
+  const uncertain = (await observer.begin("exec", undefined))!;
+  await observer.event(uncertain, { stage: "agent_dispatch" });
+  await observer.finish(uncertain, { timedOut: true }, false, false);
+  const routine = (await observer.begin("devices_list", undefined))!;
+  await observer.finish(routine, {}, true, false);
+  expect(await observer.begin("exec", undefined)).toBeTypeOf("string");
+  expect(await observer.inspect(routine)).toBeNull();
+  for (const id of [useful, scoped, failed, uncertain]) expect(await observer.inspect(id)).not.toBeNull();
+  expect(observer.coverage()).toMatchObject({ historyHasGaps: true, counters: { evicted: 1 } });
+});
+
 it("preserves job locator and completion when updates cross the admission byte budget", async () => {
   const root = await directory();
   const observer = new OperationObserver(root, 2, 1000);
