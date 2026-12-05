@@ -154,7 +154,3 @@ Pending Downloads are cleaned by an application-owned persisted scheduled job an
 - Bound malformed inspection without invoking accessors or custom serializers.
 - Share native image admission across sessions and keep cancelled native work charged until it settles. Report capacity refusal separately from capture success.
 - Verify oversized recovery, UTF-8/escaping parity, malformed callbacks, concurrent images, cancellation and native Node loading; retain existing SDK paging/recovery regressions.
-
-### Observation journal pressure — 2026-12-05
-- Prefer eviction of completed, successful, unscoped inventory/capability observations under capacity pressure; retain existing time-based retention, gap reporting and protected job/uncertain evidence.
-- Targeted operation-observer suite: 26 tests passed, TypeScript typecheck passed. Deployment requires current-head review/CI; no runtime change implied by this candidate.
