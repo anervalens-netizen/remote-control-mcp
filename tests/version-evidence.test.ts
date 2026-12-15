@@ -76,7 +76,7 @@ it("separates operator claims from observed root/owner runtimes and exposes mism
   expect(JSON.stringify(row.versions)).not.toContain("127.0.0.1");
 });
 
-it("fails closed for malformed, oversized, and symlink inventory sources without reflecting their contents", async () => {
+it("fails closed for malformed and oversized inventory sources without reflecting their contents", async () => {
   const file = await inventory("PRIVATE_FIXTURE_VALUE");
   const malformed = readVersionInventory();
   expect(malformed).toEqual({ state: "invalid", value: null });
@@ -87,9 +87,21 @@ it("fails closed for malformed, oversized, and symlink inventory sources without
 
   await writeFile(file, "x".repeat(65537));
   expect(readVersionInventory().state).toBe("invalid");
+});
 
+it("rejects a symlink even when its target is a valid inventory", async (context) => {
+  const file = await inventory({ version: 1, devices: { fixture: { role: "primary" } } });
+  expect(readVersionInventory().state).toBe("valid");
   const link = file + "-link";
-  await symlink(file, link);
+  try {
+    await symlink(file, link);
+  } catch (error) {
+    if (process.platform === "win32" && ["EPERM", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+      context.skip("Windows symlink creation privilege is unavailable");
+      return;
+    }
+    throw error;
+  }
   vi.stubEnv("RCMCP_VERSION_EVIDENCE_FILE", link);
   expect(readVersionInventory().state).toBe("invalid");
 });
