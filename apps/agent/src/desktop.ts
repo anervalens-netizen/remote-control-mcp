@@ -379,8 +379,25 @@ export async function desktopSessionStatus() {
 Get-RcmcpDesktopSessionStatus | ConvertTo-Json -Compress -Depth 6`);
 }
 
+// Start-Process joins its argument list with spaces. Build one command line
+// using the Windows CRT rules before passing it to either PowerShell transport.
+export function windowsLaunchArguments(args: string[] = []): string {
+  return args.map(arg => {
+    if (arg.includes("\0")) throw new Error("Windows launch arguments cannot contain NUL");
+    if (arg.length && !/[\s"]/.test(arg)) return arg;
+    const escaped = arg.replace(/\\+|"/g, (part: string, offset: number) => {
+      if (part === '"') return '\\"';
+      // Double backslashes before literal quotes and the closing delimiter.
+      const next = arg[offset + part.length];
+      return next === '"' || next === undefined ? part + part : part;
+    });
+    return `"${escaped}"`;
+  }).join(" ");
+}
+
 export async function desktopLaunch(input: { target: string; arguments?: string[]; waitForWindowMs?: number; requireWindow?: boolean }) {
   if (process.platform === "linux") return linuxLaunch(input);
+  const { arguments: args, ...options } = input;
   return runPowerShell(`${desktopSessionProbePowerShell}
 if(-not ("RcmcpLaunchWindow" -as [type])){ Add-Type @'
 using System;
@@ -392,13 +409,13 @@ public static class RcmcpLaunchWindow {
 }
 '@ }
 $i = Get-Content -Raw -Encoding UTF8 -LiteralPath $args[0] | ConvertFrom-Json
-$a = @($i.arguments)
+$argumentLine = [string]$i.argumentLine
 $target = [string]$i.target
 $waitMs = if ($null -ne $i.waitForWindowMs) { [int]$i.waitForWindowMs } else { 1500 }
 $requireWindow = if ($null -ne $i.requireWindow) { [bool]$i.requireWindow } else { $false }
 $startedAt = Get-Date
-$p = if ($a.Count) {
-  Start-Process -FilePath $target -ArgumentList $a -PassThru
+$p = if ($argumentLine.Length) {
+  Start-Process -FilePath $target -ArgumentList $argumentLine -PassThru
 } else {
   Start-Process -FilePath $target -PassThru
 }
@@ -498,7 +515,7 @@ $status = if ($verified -and $windowVerified) { 'window' }
     consentProcesses = $session.consentProcesses
     note = $session.captureBoundaryNote
   }
-} | ConvertTo-Json -Compress -Depth 8`, input);
+} | ConvertTo-Json -Compress -Depth 8`, { ...options, argumentLine: windowsLaunchArguments(args) });
 }
 
 export async function desktopBrowserOpen(input: { url: string; browser?: "auto" | "edge" | "chrome" | "brave" | "firefox"; newWindow?: boolean }) {

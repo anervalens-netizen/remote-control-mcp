@@ -199,6 +199,33 @@ describe("Android independent failure/recovery regressions", () => {
     await expect(second).resolves.toMatchObject({ status: "completed" });
   });
 
+  it("keeps a live session serialized after caller cancellation and accepts a late result across replacement", async () => {
+    const f = await setup(); await f.connect();
+    const abort = new AbortController();
+    const firstId = crypto.randomUUID();
+    const first = f.controller.execute(firstId, { operation: "global_action", action: "home" }, Date.now() + 30_000, abort.signal);
+    const envelope = (await (await f.poll()).json()).command;
+    expect(envelope.commandId).toBe(firstId);
+    abort.abort();
+    await expect(first).resolves.toMatchObject({ status: "outcome_unknown" });
+    const secondId = crypto.randomUUID();
+    const second = f.controller.execute(secondId, { operation: "global_action", action: "back" }, Date.now() + 30_000);
+    expect((await (await f.poll()).json()).command).toBeNull();
+    expect(f.controller.status("phone-example")).toMatchObject({ activeCommandId: firstId, queuedCommands: 1 });
+
+    const nextSession = crypto.randomUUID();
+    const next = (await (await f.poll({}, nextSession)).json()).command;
+    expect(next.commandId).toBe(secondId);
+    expect(f.controller.lookup(firstId)).toMatchObject({ status: "outcome_unknown", deliveryId: envelope.deliveryId, sessionId: f.sessionId });
+    expect((await f.post("/android/v1/result", { ...f.body(envelope), sessionId: nextSession })).status).toBe(409);
+    expect((await f.post("/android/v1/result", f.body(envelope))).status).toBe(200);
+    expect(f.controller.lookup(firstId)).toMatchObject({ status: "completed" });
+    expect(f.controller.status("phone-example")).toMatchObject({ activeCommandId: secondId });
+    expect((await f.post("/android/v1/result", { ...f.body(next), sessionId: nextSession })).status).toBe(200);
+    await expect(second).resolves.toMatchObject({ status: "completed" });
+    expect((await (await f.poll({}, nextSession)).json()).command).toBeNull();
+  });
+
   it("cancels queued work when local STOP advances the durable control generation", async () => {
     const f = await setup(); await f.connect();
     const active = await f.deliver({ operation: "global_action", action: "home" });
