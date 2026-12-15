@@ -8,6 +8,9 @@ The [reliability and usability plan](docs/plans/2026-11-16-improvement-plan.md) 
 
 ## Acceptance requirements
 
+- Windows desktop launches preserve native argument boundaries in both PowerShell transports. Test empty arguments, whitespace, embedded quotes, Unicode and trailing backslashes with a process that independently records its arguments.
+- Preserve Android input serialization while an earlier delivery is uncertain. After a session change, accept late results only for the original delivery and keep the new command active.
+
 - RPC and raw-file calls reject redirects without replaying effects; raw error consumption and response lifetime are bounded.
 - Publication verification checks every historical path and mode, commit metadata and supported text encodings. Git-only fixtures remain portable across host filesystems.
 - Public CI uses hosted workers only; persistent personal-network runners must not be registered here.
